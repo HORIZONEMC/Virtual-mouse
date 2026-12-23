@@ -15,7 +15,7 @@ public final class VirtualMouse implements ClientModInitializer {
     private static boolean lastY;
     private static double cursorX, cursorY;
     private static final int STEP = 8;
-    private static final int BUTTON = 18;
+    private static final int BUTTON = 17;
 
     @Override
     public void onInitializeClient() {
@@ -38,20 +38,43 @@ public final class VirtualMouse implements ClientModInitializer {
         ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
             ScreenMouseEvents.allowMouseClick(screen).register((s, event) -> {
                 if (!enabled) return true;
-                double tx = event.x(), ty = event.y();
-                int direction = arrowAt(s, tx, ty);
-                if (direction != 0) {
-                    move(direction, s);
+                int control = controlAt(s, event.x(), event.y());
+                if (control >= 1 && control <= 4) {
+                    move(control, s);
+                    return false;
+                }
+                if (control == 5) {
+                    s.mouseScrolled(cursorX, cursorY, 0, 1);
+                    return false;
+                }
+                if (control == 6) {
+                    s.mouseScrolled(cursorX, cursorY, 0, -1);
                     return false;
                 }
                 s.mouseClicked(new MouseButtonEvent(cursorX, cursorY, event.buttonInfo()), false);
                 return false;
             });
+
             ScreenMouseEvents.allowMouseRelease(screen).register((s, event) -> {
                 if (!enabled) return true;
                 s.mouseReleased(new MouseButtonEvent(cursorX, cursorY, event.buttonInfo()));
                 return false;
             });
+
+            ScreenMouseEvents.allowMouseDrag(screen).register((s, event, dx, dy) -> {
+                if (!enabled) return true;
+                cursorX = clamp(cursorX + dx, 0, s.width - 1);
+                cursorY = clamp(cursorY + dy, 0, s.height - 1);
+                s.mouseDragged(new MouseButtonEvent(cursorX, cursorY, event.buttonInfo()), dx, dy);
+                return false;
+            });
+
+            ScreenMouseEvents.allowMouseScroll(screen).register((s, mouseX, mouseY, horizontal, vertical) -> {
+                if (!enabled) return true;
+                s.mouseScrolled(cursorX, cursorY, horizontal, vertical);
+                return false;
+            });
+
             ScreenEvents.afterRender(screen).register((s, graphics, mouseX, mouseY, tickDelta) -> {
                 if (enabled) render(client, s, graphics);
             });
@@ -62,14 +85,16 @@ public final class VirtualMouse implements ClientModInitializer {
         return Math.max(min, Math.min(max, value));
     }
 
-    // Direction: 1 left, 2 right, 3 up, 4 down.
-    private static int arrowAt(Screen screen, double x, double y) {
-        int cx = screen.width - 58;
-        int cy = screen.height - 58;
+    // 1 left, 2 right, 3 up, 4 down, 5 scroll up, 6 scroll down.
+    private static int controlAt(Screen screen, double x, double y) {
+        int cx = screen.width - 62;
+        int cy = screen.height - 78;
         if (inside(x, y, cx - 22, cy)) return 1;
         if (inside(x, y, cx + 22, cy)) return 2;
         if (inside(x, y, cx, cy - 22)) return 3;
         if (inside(x, y, cx, cy + 22)) return 4;
+        if (inside(x, y, cx - 22, cy + 44)) return 5;
+        if (inside(x, y, cx + 22, cy + 44)) return 6;
         return 0;
     }
 
@@ -89,21 +114,23 @@ public final class VirtualMouse implements ClientModInitializer {
     }
 
     private static void render(Minecraft client, Screen screen, GuiGraphics g) {
-        int cx = screen.width - 58;
-        int cy = screen.height - 58;
+        int cx = screen.width - 62;
+        int cy = screen.height - 78;
         drawButton(client, g, cx - 22, cy, "<");
         drawButton(client, g, cx + 22, cy, ">");
         drawButton(client, g, cx, cy - 22, "^");
         drawButton(client, g, cx, cy + 22, "v");
+        drawButton(client, g, cx - 22, cy + 44, "+");
+        drawButton(client, g, cx + 22, cy + 44, "-");
         int x = (int) cursorX, y = (int) cursorY;
         g.fill(x - 6, y, x + 7, y + 2, 0xFFFFFFFF);
         g.fill(x, y - 6, x + 2, y + 7, 0xFFFFFFFF);
-        g.drawString(client.font, "ZENX MOUSE", 6, 6, 0xFFE0C4FF, true);
+        g.drawString(client.font, "ZENX MOUSE • Y", 6, 6, 0xFFE0C4FF, true);
     }
 
     private static void drawButton(Minecraft client, GuiGraphics g, int x, int y, String label) {
-        g.fill(x - BUTTON, y - BUTTON, x + BUTTON, y + BUTTON, 0xD0201630);
-        g.fill(x - BUTTON, y - BUTTON, x + BUTTON, y + BUTTON, 0xFF9B59D0);
+        g.fill(x - BUTTON, y - BUTTON, x + BUTTON, y + BUTTON, 0xE0201630);
+        g.renderOutline(x - BUTTON, y - BUTTON, BUTTON * 2, BUTTON * 2, 0xFF9B59D0);
         g.drawString(client.font, label, x - 3, y - 4, 0xFFFFFFFF, false);
     }
 }
