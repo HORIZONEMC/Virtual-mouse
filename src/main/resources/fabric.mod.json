@@ -1,0 +1,1 @@
+{"schemaVersion":1,"id":"zenx_virtual_mouse","version":"0.1.0","name":"ZENX Virtual Mouse","environment":"client","entrypoints":{"client":["dev.zenx.mouse.VirtualMouse"]},"depends":{"fabricloader":">=0.18.0","minecraft":"1.21.11","java":">=21","fabric-api":"*"}}
