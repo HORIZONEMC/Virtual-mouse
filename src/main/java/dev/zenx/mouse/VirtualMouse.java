@@ -15,7 +15,7 @@ public final class VirtualMouse implements ClientModInitializer {
 
     @Override public void onInitializeClient() {
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            long window = mc.getWindow().getWindow();
+            long window = mc.getWindow().handle();
             boolean key = GLFW.glfwGetKey(window, GLFW.GLFW_KEY_Y) == GLFW.GLFW_PRESS;
             if (key && !lastY && mc.screen != null) {
                 enabled = !enabled;
