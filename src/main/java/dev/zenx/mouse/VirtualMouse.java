@@ -3,67 +3,107 @@ package dev.zenx.mouse;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
+import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import org.lwjgl.glfw.GLFW;
 
 public final class VirtualMouse implements ClientModInitializer {
-    private boolean enabled, lastY, lastLeft;
-    private double x, y;
-    private int width, height;
+    private static boolean enabled;
+    private static boolean lastY;
+    private static double cursorX, cursorY;
+    private static final int STEP = 8;
+    private static final int BUTTON = 18;
 
-    @Override public void onInitializeClient() {
-        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            long window = mc.getWindow().handle();
-            boolean key = GLFW.glfwGetKey(window, GLFW.GLFW_KEY_Y) == GLFW.GLFW_PRESS;
-            if (key && !lastY && mc.screen != null) {
+    @Override
+    public void onInitializeClient() {
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            long handle = client.getWindow().handle();
+            boolean pressed = GLFW.glfwGetKey(handle, GLFW.GLFW_KEY_Y) == GLFW.GLFW_PRESS;
+            if (pressed && !lastY && client.screen != null) {
                 enabled = !enabled;
-                x = mc.screen.width / 2.0;
-                y = mc.screen.height / 2.0;
+                cursorX = client.screen.width / 2.0;
+                cursorY = client.screen.height / 2.0;
             }
-            lastY = key;
-            if (mc.screen == null) { enabled = false; lastLeft = false; return; }
-            if (!enabled) return;
-            width = mc.screen.width; height = mc.screen.height;
-            double[] mx = new double[1], my = new double[1];
-            GLFW.glfwGetCursorPos(window, mx, my);
-            int[] ww = new int[1], hh = new int[1];
-            GLFW.glfwGetWindowSize(window, ww, hh);
-            if (ww[0] <= 0 || hh[0] <= 0) return;
-            double px = mx[0] * width / ww[0], py = my[0] * height / hh[0];
-            boolean left = GLFW.glfwGetMouseButton(window, GLFW.GLFW_MOUSE_BUTTON_LEFT) == GLFW.GLFW_PRESS;
-            if (left) {
-                int dx = 0, dy = 0;
-                if (inside(px, py, 20, height-45)) dx = -1;
-                if (inside(px, py, 60, height-45)) dx = 1;
-                if (inside(px, py, 40, height-65)) dy = -1;
-                if (inside(px, py, 40, height-25)) dy = 1;
-                if (dx != 0 || dy != 0) {
-                    x = Math.max(0, Math.min(width-1, x + dx*5));
-                    y = Math.max(0, Math.min(height-1, y + dy*5));
-                }
+            lastY = pressed;
+            if (client.screen == null) enabled = false;
+            if (client.screen != null) {
+                cursorX = clamp(cursorX, 0, client.screen.width - 1);
+                cursorY = clamp(cursorY, 0, client.screen.height - 1);
             }
-            lastLeft = left;
         });
-        ScreenEvents.AFTER_INIT.register((mc, screen, w, h) ->
-            ScreenEvents.afterRender(screen).register((s, g, mx, my, delta) -> {
-                if (enabled) draw(mc, s, g);
-            }));
+
+        ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
+            ScreenMouseEvents.allowMouseClick(screen).register((s, event) -> {
+                if (!enabled) return true;
+                double tx = event.x(), ty = event.y();
+                int direction = arrowAt(s, tx, ty);
+                if (direction != 0) {
+                    move(direction, s);
+                    return false;
+                }
+                s.mouseClicked(new MouseButtonEvent(cursorX, cursorY, event.buttonInfo()), false);
+                return false;
+            });
+            ScreenMouseEvents.allowMouseRelease(screen).register((s, event) -> {
+                if (!enabled) return true;
+                s.mouseReleased(new MouseButtonEvent(cursorX, cursorY, event.buttonInfo()));
+                return false;
+            });
+            ScreenEvents.afterRender(screen).register((s, graphics, mouseX, mouseY, tickDelta) -> {
+                if (enabled) render(client, s, graphics);
+            });
+        });
     }
 
-    private boolean inside(double x, double y, int cx, int cy) {
-        return Math.abs(x-cx) <= 10 && Math.abs(y-cy) <= 10;
+    private static double clamp(double value, double min, double max) {
+        return Math.max(min, Math.min(max, value));
     }
-    private void draw(Minecraft mc, Screen s, GuiGraphics g) {
-        button(mc,g,20,s.height-45,"<"); button(mc,g,60,s.height-45,">");
-        button(mc,g,40,s.height-65,"^"); button(mc,g,40,s.height-25,"v");
-        int a=(int)x, b=(int)y;
-        g.fill(a-5,b,a+6,b+1,0xFFFFFFFF);
-        g.fill(a,b-5,a+1,b+6,0xFFFFFFFF);
+
+    // Direction: 1 left, 2 right, 3 up, 4 down.
+    private static int arrowAt(Screen screen, double x, double y) {
+        int cx = screen.width - 58;
+        int cy = screen.height - 58;
+        if (inside(x, y, cx - 22, cy)) return 1;
+        if (inside(x, y, cx + 22, cy)) return 2;
+        if (inside(x, y, cx, cy - 22)) return 3;
+        if (inside(x, y, cx, cy + 22)) return 4;
+        return 0;
     }
-    private void button(Minecraft mc, GuiGraphics g, int x, int y, String text) {
-        g.fill(x-10,y-10,x+10,y+10,0xCC30204A);
-        g.drawString(mc.font,text,x-3,y-4,0xFFFFFFFF);
+
+    private static boolean inside(double x, double y, int cx, int cy) {
+        return Math.abs(x - cx) <= BUTTON && Math.abs(y - cy) <= BUTTON;
+    }
+
+    private static void move(int direction, Screen screen) {
+        switch (direction) {
+            case 1 -> cursorX -= STEP;
+            case 2 -> cursorX += STEP;
+            case 3 -> cursorY -= STEP;
+            case 4 -> cursorY += STEP;
+        }
+        cursorX = clamp(cursorX, 0, screen.width - 1);
+        cursorY = clamp(cursorY, 0, screen.height - 1);
+    }
+
+    private static void render(Minecraft client, Screen screen, GuiGraphics g) {
+        int cx = screen.width - 58;
+        int cy = screen.height - 58;
+        drawButton(client, g, cx - 22, cy, "<");
+        drawButton(client, g, cx + 22, cy, ">");
+        drawButton(client, g, cx, cy - 22, "^");
+        drawButton(client, g, cx, cy + 22, "v");
+        int x = (int) cursorX, y = (int) cursorY;
+        g.fill(x - 6, y, x + 7, y + 2, 0xFFFFFFFF);
+        g.fill(x, y - 6, x + 2, y + 7, 0xFFFFFFFF);
+        g.drawString(client.font, "ZENX MOUSE", 6, 6, 0xFFE0C4FF, true);
+    }
+
+    private static void drawButton(Minecraft client, GuiGraphics g, int x, int y, String label) {
+        g.fill(x - BUTTON, y - BUTTON, x + BUTTON, y + BUTTON, 0xD0201630);
+        g.fill(x - BUTTON, y - BUTTON, x + BUTTON, y + BUTTON, 0xFF9B59D0);
+        g.drawString(client.font, label, x - 3, y - 4, 0xFFFFFFFF, false);
     }
 }
